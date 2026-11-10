@@ -35,6 +35,10 @@ function loadLandmarker() {
 
 /** A friendly sentence for a getUserMedia / model loading error. */
 export function cameraErrorMessage(error) {
+    // Embedded previews (for example the VS Code built-in browser) block the camera for the page they show.
+    if (window.self !== window.top && ['NotAllowedError', 'SecurityError', 'NotFoundError'].includes(error?.name)) {
+        return 'This page is shown inside another app (such as the VS Code preview), which does not allow the camera. Open the page in Chrome, Edge or Firefox instead.';
+    }
     switch (error?.name) {
         case 'NotAllowedError':
         case 'SecurityError':
