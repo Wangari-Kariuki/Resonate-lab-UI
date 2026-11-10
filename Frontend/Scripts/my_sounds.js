@@ -426,3 +426,10 @@ async function init() {
 }
 
 init();
+
+// TEMPORARY: scrubber test panel, only with ?debug=scrub in the address
+if (new URLSearchParams(location.search).get('debug') === 'scrub') {
+    import('./audio/scrubDebug.js').then(({ mountScrubDebug }) => {
+        mountScrubDebug(document.querySelector('.my-sounds-body'));
+    });
+}
