@@ -427,9 +427,15 @@ async function init() {
 
 init();
 
-// TEMPORARY: scrubber test panel, only with ?debug=scrub in the address
-if (new URLSearchParams(location.search).get('debug') === 'scrub') {
+// TEMPORARY test panels, only with ?debug=scrub, ?debug=finger or ?debug=scrub,finger in the address
+const debugPanels = (new URLSearchParams(location.search).get('debug') ?? '').split(',');
+if (debugPanels.includes('scrub')) {
     import('./audio/scrubDebug.js').then(({ mountScrubDebug }) => {
         mountScrubDebug(document.querySelector('.my-sounds-body'));
+    });
+}
+if (debugPanels.includes('finger')) {
+    import('./vision/trackerDebug.js').then(({ mountTrackerDebug }) => {
+        mountTrackerDebug(document.querySelector('.my-sounds-body'));
     });
 }

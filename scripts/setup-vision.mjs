@@ -1,0 +1,32 @@
+// Copies the MediaPipe WASM files and downloads the hand landmark model into Frontend/public,
+// so the browser loads them from this app and never from a third party at runtime.
+// Run once after `npm install`: npm run setup:vision
+import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const wasmSrc = join(root, 'node_modules', '@mediapipe', 'tasks-vision', 'wasm');
+const wasmDest = join(root, 'Frontend', 'public', 'vendor', 'mediapipe', 'wasm');
+const modelDest = join(root, 'Frontend', 'public', 'models', 'hand_landmarker.task');
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+async function exists(path) {
+    try { return (await stat(path)).size > 0; } catch { return false; }
+}
+
+await mkdir(wasmDest, { recursive: true });
+for (const file of await readdir(wasmSrc)) {
+    await copyFile(join(wasmSrc, file), join(wasmDest, file));
+}
+console.log(`Copied MediaPipe WASM to ${wasmDest}`);
+
+if (await exists(modelDest) && !process.argv.includes('--force')) {
+    console.log(`Model already present: ${modelDest} (use --force to download again)`);
+} else {
+    await mkdir(dirname(modelDest), { recursive: true });
+    const response = await fetch(MODEL_URL);
+    if (!response.ok) throw new Error(`Model download failed: ${response.status} ${response.statusText}`);
+    await writeFile(modelDest, Buffer.from(await response.arrayBuffer()));
+    console.log(`Downloaded hand landmark model to ${modelDest}`);
+}
