@@ -1,4 +1,4 @@
-/* TEMPORARY test panel for the granular scrubber. Only loaded on my-sounds.html?debug=scrub.
+/* TEMPORARY test panel for the granular scrubber. Shown on my-sounds.html.
    A slider drives setPosition(); remove once "Follow my finger" is in place (Step 6). */
 import { GranularScrubber } from './granularScrubber.js';
 import { decodeForScrubbing, loadScrubSoundBlob } from './soundBuffer.js';

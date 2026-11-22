@@ -112,6 +112,8 @@ app.post("/api/stl", upload.single("audio"), async (req, res) => {
     if (diameter) args.push("--diameter", diameter);
     if (height) args.push("--height", height);
     if (count) args.push("--count", count);
+    // flat fin at the start of the sound, so the camera can find time zero and direction (Follow my finger)
+    args.push("--camera-tab");
     const python = spawn(pythonExecutable, args);
 
     let stderr = "";

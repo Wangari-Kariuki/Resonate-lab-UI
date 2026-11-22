@@ -1,4 +1,4 @@
-/* TEMPORARY test panel for fingertip tracking. Only loaded on my-sounds.html?debug=finger.
+/* TEMPORARY test panel for fingertip tracking. Shown on my-sounds.html.
    Shows the camera with an overlay: fingertip, ring center and progress (center and progress
    arrive with calibration in Step 4/5). The final UI comes in Step 6. */
 import { HandTracker, cameraErrorMessage } from './handTracker.js';
@@ -14,7 +14,7 @@ export function mountTrackerDebug(container) {
             Your browser will ask for permission.</p>
         <button type="button" id="finger-debug-toggle" aria-pressed="false" aria-describedby="finger-debug-why">Turn camera on</button>
         <p id="finger-debug-error" role="alert"></p>
-        <div id="finger-debug-stage" hidden style="position:relative;max-width:640px">
+        <div id="finger-debug-stage"  style="position:relative;max-width:640px">
             <video id="finger-debug-video" muted playsinline style="width:100%;display:block"></video>
             <canvas id="finger-debug-overlay" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%"></canvas>
         </div>

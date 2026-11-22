@@ -66,6 +66,22 @@ export class GranularScrubber {
         this._rampMaster(0, this.options.stopRamp);
     }
 
+    /**
+     * Short dip in volume, used when the finger crosses the start/end seam: the old grains fade out
+     * and the grains for the new position (scheduled `lookahead` ahead) fade in, so the jump does not click.
+     */
+    duck(seconds = 0.06) {
+        if (!this.active || !this.master) return;
+        const gain = this.master.gain;
+        const now = this.master.context.currentTime;
+        const full = 1 / this.options.overlap;
+        const low = now + this.options.lookahead;           // when the first new grain starts
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(gain.value, now);
+        gain.linearRampToValueAtTime(0.05 * full, low);
+        gain.linearRampToValueAtTime(full, low + seconds);
+    }
+
     /** Stop and release audio nodes. The scrubber can be started again after a new load(). */
     dispose() {
         this.stop();

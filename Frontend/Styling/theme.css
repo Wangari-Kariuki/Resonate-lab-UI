@@ -195,11 +195,11 @@ button:disabled, button[aria-disabled="true"] { opacity: 0.55; cursor: not-allow
 
 /* Wide rounded banner: intro on the left, three steps on the right */
 .banner {
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 1.5rem;
+  display: grid;
   background: var(--banner); border-radius: var(--radius-lg);
   padding: clamp(1.5rem, 4vw, 2.5rem);
 }
-.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0; gap: 1.5rem; }
 .steps li { padding: 0 1.25rem; border-left: 2px solid var(--line-soft); }
 .step-number {
   display: inline-grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-bottom: 0.5rem;

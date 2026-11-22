@@ -55,6 +55,20 @@
                 <audio id="explore-audio" controls preload="metadata" aria-label="Sound player"></audio>
                 <p id="explore-time"><span class="visually-hidden">Time played: </span><span id="explore-time-text">0:00 / 0:00</span></p>
 
+                <fieldset id="play-mode">
+                    <legend>How to play</legend>
+                    <div class="sound-option">
+                        <input type="radio" name="play-mode" id="mode-auto" value="auto" checked aria-describedby="mode-auto-note">
+                        <label for="mode-auto">Auto play
+                            <span class="sound-note" id="mode-auto-note">The sound plays from start to end while the torus turns.</span></label>
+                    </div>
+                    <div class="sound-option">
+                        <input type="radio" name="play-mode" id="mode-finger" value="finger" aria-describedby="mode-finger-note">
+                        <label for="mode-finger">Follow my finger
+                            <span class="sound-note" id="mode-finger-note">The camera watches your fingertip on your printed ring and plays the part you touch.</span></label>
+                    </div>
+                </fieldset>
+
                 <div id="explore-buttons">
                     <button type="button" id="explore-activate" class="btn-primary" data-cue="own">Activate listen as you explore mode</button>
                     <button type="button" id="explore-restart" class="btn-primary" data-cue="own" hidden
@@ -71,6 +85,53 @@
                         <figcaption id="explore-canvas-desc"></figcaption>
                     </figure>
                 </div>
+
+                <section id="follow" hidden aria-labelledby="follow-heading">
+                    <h3 id="follow-heading">Follow my finger</h3>
+                    <p id="follow-privacy">This uses your camera to find your index fingertip. The video stays on this computer.
+                        It is not recorded or sent anywhere. Your browser may ask for permission.</p>
+                    <p id="follow-how">Run one fingertip around your printed ring. You hear the part of the sound under your finger,
+                        forwards, backwards or held still. Lift your finger off the ring and the sound fades out.
+                        It always plays your trimmed sound, because that is the sound your print is made from.</p>
+
+                    <ul id="follow-status" aria-label="Follow my finger status">
+                        <li>Camera: <span data-k="camera">off</span></li>
+                        <li>Hand: <span data-k="hand">not seen</span></li>
+                        <li>Finger on the ring: <span data-k="ring">no</span></li>
+                        <li>Calibrated: <span data-k="calibrated">no</span></li>
+                    </ul>
+                    <p id="follow-error" role="alert"></p>
+
+                    <label for="follow-slider">Place in the sound</label>
+                    <input type="range" id="follow-slider" min="0" max="1000" step="1" value="0" aria-describedby="follow-slider-help">
+                    <p id="follow-slider-help">Without the camera, move this slider with the mouse or the arrow keys to hear each part of the sound.</p>
+
+                    <details id="follow-setup">
+                        <summary>Camera and calibration (for a sighted helper)</summary>
+                        <ol id="follow-steps">
+                            <li>Print the <a href="../Assets/calibration-mat.pdf" download>calibration mat (PDF)</a> at 100% size
+                                (“Actual size”, not “Fit to page”) and tape it flat on the table.</li>
+                            <li>Point the camera down at the mat so all 4 black corner squares are in view.</li>
+                            <li>Put the ring on the circle that matches its size. Keep hands out of view, then choose Calibrate.</li>
+                            <li>The ring needs the small fin that marks the start of the sound (prints made by this app have it).
+                                For an older print, use “Click the ring myself”.</li>
+                        </ol>
+                        <div id="follow-calibrate-buttons">
+                            <button type="button" id="follow-calibrate">Calibrate</button>
+                            <button type="button" id="follow-click-mat">Click the mat corners myself</button>
+                            <button type="button" id="follow-click-ring">Click the ring myself</button>
+                            <button type="button" id="follow-click-cancel" hidden>Cancel clicking</button>
+                        </div>
+                        <p id="follow-calibrate-message" role="status"></p>
+                        <div id="follow-stage">
+                            <video id="follow-video" muted playsinline></video>
+                            <canvas id="follow-overlay" aria-hidden="true"></canvas>
+                        </div>
+                        <p id="follow-key">Overlay key: circle with a cross = fingertip; plus sign = ring centre; dashed circle = ring;
+                            line with “start” = start of the sound; arrow = the way the sound runs.</p>
+                        <p id="follow-latency"></p>
+                    </details>
+                </section>
 
                 <!-- State changes only (Activated, Playing, Restarted, Deactivated, Finished), never the running time -->
                 <p id="explore-announcer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true" data-cue="own"></p>

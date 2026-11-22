@@ -1,4 +1,4 @@
-// Copies the MediaPipe WASM files and downloads the hand landmark model into Frontend/public,
+// Copies the MediaPipe WASM files and js-aruco2, and downloads the hand landmark model into Frontend/public,
 // so the browser loads them from this app and never from a third party at runtime.
 // Run once after `npm install`: npm run setup:vision
 import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
@@ -20,6 +20,16 @@ for (const file of await readdir(wasmSrc)) {
     await copyFile(join(wasmSrc, file), join(wasmDest, file));
 }
 console.log(`Copied MediaPipe WASM to ${wasmDest}`);
+
+// js-aruco2 (mat markers) is a classic script that sets window.AR, so it is served as-is, not bundled.
+const arucoSrc = join(root, 'node_modules', 'js-aruco2', 'src');
+const arucoDest = join(root, 'Frontend', 'public', 'vendor', 'js-aruco2');
+await mkdir(arucoDest, { recursive: true });
+for (const file of ['cv.js', 'aruco.js']) {
+    await copyFile(join(arucoSrc, file), join(arucoDest, file));
+}
+await copyFile(join(root, 'node_modules', 'js-aruco2', 'LICENSE.txt'), join(arucoDest, 'LICENSE.txt'));
+console.log(`Copied js-aruco2 to ${arucoDest}`);
 
 if (await exists(modelDest) && !process.argv.includes('--force')) {
     console.log(`Model already present: ${modelDest} (use --force to download again)`);

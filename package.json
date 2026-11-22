@@ -3,6 +3,7 @@
     "@breezystack/lamejs": "^1.2.7",
     "@mediapipe/tasks-vision": "^1.2.2",
     "@react-three/fiber": "^9.7.0",
+    "js-aruco2": "^2.0.0",
     "lamejs": "^1.2.1",
     "three": "^0.185.1",
     "wavesurfer.js": "^7.12.11"
@@ -15,9 +16,10 @@
     "vite": "^8.1.5"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test --disable-warning=MODULE_TYPELESS_PACKAGE_JSON \"tests/*.test.mjs\"",
     "dev": "vite",
-    "setup:vision": "node scripts/setup-vision.mjs"
+    "setup:vision": "node scripts/setup-vision.mjs",
+    "make:mat": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/make-mat.mjs"
   },
   "keywords": [],
   "author": "",

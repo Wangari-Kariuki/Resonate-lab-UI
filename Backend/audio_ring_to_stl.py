@@ -201,6 +201,69 @@ def add_start_marker(strength, ramp_fraction=START_MARKER_RAMP):
     return strength
 
 
+CAMERA_TAB_REACH = 0.20      # how far the tab sticks out past the tube, as a fraction of ring radius
+CAMERA_TAB_LENGTH = 1.5      # length along the ring, as a multiple of the tab's radial length
+CAMERA_TAB_THICKNESS = 0.04  # plate thickness, as a fraction of ring radius
+CAMERA_TAB_ARC_STEPS = 16    # segments along the inner (buried) edge
+
+
+def build_camera_tab(strength, ring_radius, n_length):
+    """
+    Flat tab at theta = 0 that a camera looking down can see. It is the only thing
+    that breaks the ring's round outline.
+
+    Seen from above it is a fin pointing outward, shaped like the tactile sawtooth:
+    a straight radial edge exactly at theta = 0, and a slope that runs back to the
+    ring in the direction the sound plays (counter-clockwise from above). If the
+    ring is turned upside down, the fin looks mirrored, so the camera can tell
+    which way time runs as well as where it starts.
+
+    It is a separate closed shell that overlaps the tube (slicers merge overlapping
+    shells). Its bottom is flush with the ring's lowest point, so it prints on the
+    bed without support and the ring still lies flat. All sizes are relative to
+    the ring, so this works in mm (--diameter) and in the default metre units.
+    Returns triangles (n, 3, 3), wound so the faces point outward.
+    """
+    peak = float(strength.max())
+    r_tip = ring_radius + peak + CAMERA_TAB_REACH * ring_radius
+
+    # how far round the ring the slope runs; capped so every point on the inner
+    # edge can be seen from the tip (keeps the fan triangulation below valid)
+    alpha = CAMERA_TAB_LENGTH * (r_tip - ring_radius) / ring_radius
+    alpha = min(alpha, 0.8 * np.arccos(ring_radius / r_tip))
+
+    # plate from the ring's lowest point upward; make it tall enough to reach well
+    # into the tube even where the tube is thinnest along the tab
+    i_end = int(np.ceil(alpha / (2.0 * np.pi) * (n_length - 1))) + 1
+    s_min = float(strength[:i_end].min())
+    z_bot = -peak
+    z_top = max(z_bot + CAMERA_TAB_THICKNESS * ring_radius, -0.5 * s_min)
+    z_top = min(z_top, peak)  # never taller than the ring itself
+
+    # outline, counter-clockwise seen from above: tip, then the inner edge along the
+    # ring's centre line from theta = alpha back to theta = 0 (buried in the tube)
+    arc = np.linspace(alpha, 0.0, CAMERA_TAB_ARC_STEPS + 1)
+    outline = [(r_tip, 0.0)] + [(ring_radius * np.cos(a), ring_radius * np.sin(a)) for a in arc]
+    bot = [np.array([x, y, z_bot]) for x, y in outline]
+    top = [np.array([x, y, z_top]) for x, y in outline]
+
+    tris = []
+    for i in range(1, len(outline) - 1):     # fans from the tip
+        tris.append((top[0], top[i], top[i + 1]))
+        tris.append((bot[0], bot[i + 1], bot[i]))
+    for i in range(len(outline)):            # side walls
+        j = (i + 1) % len(outline)
+        tris.append((bot[i], bot[j], top[j]))
+        tris.append((bot[i], top[j], top[i]))
+    return np.array(tris, dtype=np.float64)
+
+
+def signed_volume(triangles):
+    """Positive when the faces point outward, negative when they point inward."""
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6.0)
+
+
 def build_ring_mesh(y, strength, ring_radius, tube_sides, profile_length):
     """
     Screw (revolve profile around its own axis) + Curve (bend straight tube
@@ -293,6 +356,9 @@ def main():
     ap.add_argument("--count", type=int, default=None, help="Number of profile samples")
     ap.add_argument("--no-start-marker", action="store_true",
                      help="Leave out the tactile start marker at the beginning of the sound")
+    ap.add_argument("--camera-tab", action="store_true",
+                     help="Add a flat tab at the start of the sound that a camera looking down "
+                          "can find (shows where the sound starts and which way it runs)")
     args = ap.parse_args()
 
     sr, data = load_audio(args.wav_path)
@@ -313,6 +379,13 @@ def main():
         strength = add_start_marker(strength)
     verts = build_ring_mesh(y, strength, ring_radius, args.tube_sides, profile_length)
     tris = mesh_to_triangles(verts)
+    if args.camera_tab:
+        tab = build_camera_tab(strength, ring_radius, len(y))
+        # wind the tab the same way as the ring (the ring's faces currently point
+        # inward), so a slicer sees both shells the same way round
+        if signed_volume(tris) < 0:
+            tab = tab[:, ::-1]
+        tris = np.concatenate([tris, tab])
     write_binary_stl(args.stl_path, tris)
 
     print(f"Wrote {args.stl_path}: {len(tris)} triangles "

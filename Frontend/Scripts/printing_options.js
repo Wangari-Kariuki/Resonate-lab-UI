@@ -1,4 +1,4 @@
-import { loadProject } from './projectstore.js';
+import { loadProject, saveProject } from './projectstore.js';
 
 const SendToDrive = document.getElementById("Send-to-lab");
 const confirmButton = document.getElementById("confirmchanges");
@@ -66,6 +66,10 @@ async function requestStlFromHandoff() {
     const response = await postAudioFile(handoffAudio.blob, handoffAudio.name, model.url, settings);
     if (!response.ok) {
         throw new Error(`STL request failed: ${response.status}`);
+    }
+    // the ring size helps the camera find the printed ring on My Sounds (Follow my finger)
+    if (settings.diameter) {
+        saveProject({ ringDiameter: Number(settings.diameter) }).catch((error) => console.error("Could not save the ring size:", error));
     }
     return response.blob();
 }
