@@ -9,6 +9,10 @@ const { google } = require("googleapis"); //calling google from api package
 const { Readable } = require("node:stream"); //
 const { randomUUID } = require("node:crypto");
 const path = require("node:path");
+const { inject } = require("@vercel/analytics");
+
+// Initialize Vercel Web Analytics
+inject();
 
 const app = express();  //creating express app instance
 
