@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadProject } from './projectstore.js';
 import { MODELS, BAND_HEIGHT, createRingScene } from './ringScene.js';
 import { cues, soundEnabled, getAudioContext, playTone } from './sound.js';
+import { createFollowUi } from './vision/followUi.js';
 
 /* ---------- Sounds saved in the current project (projectstore.js) ---------- */
 // Trimmed first: it is the audio the printed torus is generated from (printing_options.js sends trimmedWav).
@@ -37,6 +38,10 @@ const shapeReadout = document.getElementById('shape-readout');
 const shapePlayBtn = document.getElementById('shape-play');
 const shapeSoundHint = document.getElementById('shape-sound-hint');
 const SHAPE_PARTS = 16;
+const instruction = document.getElementById('explore-instruction');
+const modeRadios = document.querySelectorAll('input[name="play-mode"]');
+const AUTO_INSTRUCTION = instruction.textContent;
+const AUTO_ACTIVATE_LABEL = activateBtn.textContent;
 
 let active = false;
 let restarting = false;   // stops the "play" event from announcing "Playing" on top of "Restarted"
@@ -46,6 +51,8 @@ let ringData;             // undefined = ringScene's stand-in data
 let shapeLevels = null;   // SHAPE_PARTS loudness values (0..1) in time order, for "Hear the shape"
 let decodeToken = 0;
 let mediaPanner = null;   // StereoPannerNode on the sound player, created only once sound effects are on
+let mode = 'auto';        // 'auto' = the sound player turns the torus; 'finger' = the camera follows a fingertip
+let fingerProgress = NaN; // where the finger (or the slider) is in the sound, 0..1; NaN = not on the ring
 
 /* ---------- 3D torus (shared scene from ringScene.js) ---------- */
 const { scene, controls, ringGroup, buildRing, render, resize } = createRingScene(canvas);
@@ -91,7 +98,16 @@ function progress() {
 // The angle always comes from audio.currentTime; requestAnimationFrame only decides when to redraw.
 function applyAngle() {
     const p = progress();
-    if (reducedMotion.matches) {
+    if (mode === 'finger' && active) {
+        // Follow my finger: the torus stays still and the dot shows where the finger is
+        ringGroup.rotation.y = REST_ANGLE;
+        pointer.visible = false;
+        if (nowMarker) {
+            nowMarker.visible = Number.isFinite(fingerProgress);
+            const a = ringAngleFor(Number.isFinite(fingerProgress) ? fingerProgress : 0);
+            nowMarker.position.set(Math.cos(a) * markerRadius, BAND_HEIGHT * 0.75, Math.sin(a) * markerRadius);
+        }
+    } else if (reducedMotion.matches) {
         ringGroup.rotation.y = REST_ANGLE;
         pointer.visible = false;
         if (nowMarker) {
@@ -135,7 +151,9 @@ function stopLoop() { cancelAnimationFrame(rafId); rafId = 0; }
 
 function describeCanvas() {
     const base = 'Your sound torus seen at an angle from above, with a green start marker.';
-    const motion = reducedMotion.matches
+    const motion = mode === 'finger'
+        ? ' The torus stays still. An orange dot shows the part of the ring your finger is on.'
+        : reducedMotion.matches
         ? ' The torus stays still. While the sound plays, an orange dot moves around it to the part that matches what you hear.'
         : ' While the sound plays, the torus turns one full circle. The part under the orange pointer at the front matches what you hear.';
     const text = base + motion + ' Use the arrow keys to turn the view.';
@@ -277,9 +295,19 @@ function showActiveButtons(isActive) {
 function activate() {
     if (!audio.src) return;
     active = true;
-    ensureMediaPanner();
     cues.on();
     showActiveButtons(true);
+    if (mode === 'finger') {
+        audio.pause();                                     // the camera, not the player, decides what plays
+        restartBtn.hidden = true;                          // nothing to restart: the finger chooses the place
+        resize();
+        applyAngle();
+        deactivateBtn.focus();
+        announce('Follow my finger activated. Starting the camera.');
+        followUi.start();                                  // still inside the click, so camera and audio are allowed
+        return;
+    }
+    ensureMediaPanner();
     resize();                                              // canvas had no size while hidden
     applyAngle();
     if (!audio.paused) startLoop();
@@ -310,6 +338,8 @@ async function restart() {
 function deactivate({ moveFocus = true, message = 'Deactivated.' } = {}) {
     const wasActive = active;
     active = false;
+    followUi.stop();
+    fingerProgress = NaN;
     stopLoop();
     audio.pause();
     if (audio.src) audio.currentTime = 0;
@@ -325,6 +355,29 @@ function deactivate({ moveFocus = true, message = 'Deactivated.' } = {}) {
 }
 
 activateBtn.addEventListener('click', activate);
+
+/* ---------- How to play: Auto play / Follow my finger ---------- */
+const followUi = createFollowUi({
+    announce,
+    onProgress(p) {
+        fingerProgress = p;
+        if (mode === 'finger' && active) applyAngle();
+    },
+});
+
+function setMode(next) {
+    const wasActive = active;
+    if (wasActive) deactivate({ moveFocus: false, message: '' });   // focus stays on the chosen radio button
+    mode = next;
+    const finger = mode === 'finger';
+    activateBtn.textContent = finger ? 'Activate Follow my finger' : AUTO_ACTIVATE_LABEL;
+    instruction.textContent = finger
+        ? 'Put your printed ring on the mat under the camera. Run one fingertip around it to hear each part of the sound.'
+        : AUTO_INSTRUCTION;
+    describeCanvas();
+    if (wasActive) announce(`Deactivated. ${finger ? 'Follow my finger' : 'Auto play'} selected.`);
+}
+modeRadios.forEach((radio) => radio.addEventListener('change', () => { if (radio.checked) setMode(radio.value); }));
 restartBtn.addEventListener('click', restart);
 deactivateBtn.addEventListener('click', () => deactivate());
 
@@ -426,3 +479,16 @@ async function init() {
 }
 
 init();
+
+// Developer test panels, now that Follow my finger is the real UI: my-sounds.html?debug=scrub,finger
+const debugPanels = (new URLSearchParams(location.search).get('debug') ?? '').split(',');
+if (debugPanels.includes('scrub')) {
+    import('./audio/scrubDebug.js').then(({ mountScrubDebug }) => {
+        mountScrubDebug(document.querySelector('.my-sounds-body'));
+    });
+}
+if (debugPanels.includes('finger')) {
+    import('./vision/trackerDebug.js').then(({ mountTrackerDebug }) => {
+        mountTrackerDebug(document.querySelector('.my-sounds-body'));
+    });
+}

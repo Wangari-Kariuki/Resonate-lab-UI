@@ -25,3 +25,10 @@ data/DoctrineORMModule/cache/
 # Legacy ZF1
 demos/
 extras/documentation
+
+# Self-hosted computer-vision files (npm run setup:vision)
+Frontend/public/vendor/
+Frontend/public/models/
+
+.vercel
+.env*

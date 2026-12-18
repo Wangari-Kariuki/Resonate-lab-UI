@@ -1,0 +1,77 @@
+# Task: Add camera-based finger scrubbing for a 3D-printed audio torus
+
+## Goal
+Let a user hold or place a 3D-printed torus (generated from audio) in front of a webcam, move a fingertip around it, and have the audio play at the matching moment in time. This replaces mouse hover in an existing audio scrubber with computer-vision fingertip tracking.
+
+## The two projects
+
+1. Audio scrubber (reference): https://github.com/Resonate-Data-Lab/audio-scrubber
+   - Plain browser JS in app.js. Uses the Web Audio API.
+   - Audio is a fixed 10 s mono AudioBuffer.
+   - A GranularScrubber class plays audio at an arbitrary position using overlapping short grains (roughly 200 ms grains, ~50 ms interval, with fades and jitter).
+   - A ring view maps time to angle (0 at the top, clockwise) and amplitude to radial offset. _ringProgress converts a pointer position to a 0-1 progress value using atan2 around the ring center.
+   - Verify these names and details by reading the code before relying on them.
+
+2. Audio-to-3D app (the target app):
+   - Vite front end plus an Express server plus a Python layer.
+   - Express sends user audio as PCM to a Python Blender script, which converts it to float samples and runs a geometric conversion (Blender Geometry Nodes) to produce an STL.
+   - The user is notified when the STL is ready, then can download it or send it to Resonate for printing.
+   - There is a "My Sounds" page and a planned "Listen as you explore" mode: after the torus is printed, the user activates it, sees the torus, and holds the printed torus while listening. The button becomes Restart and Deactivate. Deactivate stops rotation and audio. Restart plays the audio and rotates the torus start to end.
+   - Libraries in use include Three.js, wavesurfer.js, Lame.js, Vite, numpy/scipy.
+
+## Step 0: Inspect before changing anything
+- Read both repos. Summarize in a short note: where audio buffers live in the target app, how the My Sounds page and the torus view are structured, how the scrubber code is organized, and how duration and start orientation for a sound are stored.
+- Confirm, and tell me if you can't: which direction time runs around the torus, where time zero sits, and what amplitude controls in the geometry. Do not assume. If unclear, ask me before Step 3.
+
+## Steps (finish and verify each before moving on)
+
+1. Extract the scrubber's audio engine.
+   - Create a module (for example src/audio/granularScrubber.js) that exports the granular engine without any mouse or canvas code.
+   - Interface: load(audioBuffer), setPosition(progress0to1), start(), stop(), dispose(). Keep the AudioContext handling safe for browser autoplay rules (resume on user gesture).
+   - Preserve the existing granular parameters and expose them as options.
+   - Acceptance: a temporary slider drives setPosition and the audio at the right position plays without clicks.
+
+2. Connect it to the app's sounds.
+   - Feed the module the audio already stored for each sound in My Sounds. Handle sample rate, mono mixdown, and duration (do not hard-code 10 s).
+   - Acceptance: the slider scrubs a real saved sound from the app.
+
+3. Add fingertip tracking.
+   - Use @mediapipe/tasks-vision HandLandmarker in the browser. Open the camera with getUserMedia, request permission with a clear message, and clean up streams on deactivate.
+   - Use the index fingertip (landmark 8). Smooth it with an exponential or One Euro filter.
+   - Show a debug overlay on the video: fingertip, detected center, current progress.
+   - Acceptance: fingertip is tracked at an interactive frame rate on a mid-range laptop.
+
+4. Calibrate the print.
+   - Use OpenCV.js with ArUco markers placed around the mat to compute a homography from camera pixels to a flat top-down plane. Find the torus center and ring radius in that plane (marker offset or a one-time click-to-calibrate step).
+   - Define theta = 0 using a fixed marker or notch on the print, matching the app's time-zero convention found in Step 0.
+   - Persist calibration for the session and allow a "Recalibrate" button.
+
+5. Map fingertip to time.
+   - Transform the fingertip through the homography, compute its angle around the center with atan2, normalize to 0-1 in the confirmed time direction, and call setPosition(progress).
+   - If the fingertip's distance from the center is outside the ring band (use a tolerance), fade the audio out. Treat the 0/1 seam with a short crossfade so it does not click.
+   - If the finger is lost, fade out after a short grace period.
+   - Acceptance: moving a finger around a printed or on-screen torus plays the correct moments; dead zones behave as described.
+
+6. Integrate with the UI.
+   - Add this as a mode inside the existing "Listen as you explore" feature on the My Sounds page, alongside the planned Activate / Restart / Deactivate controls. Keep the existing behavior: Restart plays start to end with the rotating torus, Deactivate stops audio and rotation.
+   - Add a toggle between "auto play" (existing) and "follow my finger" (new). Add a clear camera permission and calibration flow, and an on-screen status (camera on, hand detected, calibrated).
+   - Keep all camera processing client-side. Do not upload video frames anywhere.
+
+7. Test and measure.
+   - Add a synthetic test that renders a known angle to progress and checks the mapping, including the seam.
+   - Log end-to-end latency (frame capture to setPosition) and report it. Target under about 100 ms.
+   - Add a short manual test checklist: lighting changes, left and right hands, a hand leaving the frame, moving the print slightly.
+
+## Constraints
+- Match the existing code style, bundler, and dependency conventions of the target app. Add only the dependencies needed (MediaPipe, OpenCV.js).
+- No changes to the Blender/Python pipeline or STL generation unless a calibration marker or notch must be added to the model; if so, propose that change and wait for my approval.
+- Work in small commits, one per step, each leaving the app runnable.
+- Do not remove or break existing features.
+- Accessibility: provide keyboard and mouse alternatives, and do not rely on color alone in overlays.
+
+## Deliverables
+- The code changes, committed per step.
+- A short README section covering setup, calibration, known limits (single overhead camera cannot detect touching versus hovering), and how to tune the smoothing and ring tolerance.
+- A summary listing every assumption you made, every question you could not resolve, and any follow-up I should do (for example, adding marker geometry to the print).
+
+Ask me before proceeding if anything in Step 0 is ambiguous.

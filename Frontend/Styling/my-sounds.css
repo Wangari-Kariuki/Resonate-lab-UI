@@ -75,6 +75,25 @@
 }
 #shape-sound-hint { margin: 0.75rem 0 0; }
 
+/* How to play: Auto play / Follow my finger */
+#play-mode { border: 0; margin: 0 0 1rem; padding: 0; text-align: left; }
+#play-mode legend { padding: 0; margin-bottom: 0.5rem; font-weight: 700; color: var(--ink); }
+#play-mode .sound-option { background: var(--banner); }
+
+/* Follow my finger */
+#follow { text-align: left; margin-top: 1rem; }
+#follow-status { list-style: none; padding: 0; margin: 0 0 1rem; display: grid; gap: 0.25rem; }
+#follow-status span { font-weight: 700; color: var(--ink); }
+#follow-error:empty, #follow-calibrate-message:empty, #follow-latency:empty { display: none; }
+#follow-slider { display: block; width: 100%; }
+#follow-setup { margin-top: 1rem; }
+#follow-setup summary { cursor: pointer; font-weight: 700; color: var(--ink); min-height: var(--target); display: flex; align-items: center; }
+#follow-calibrate-buttons { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0.75rem 0; }
+#follow-stage { position: relative; max-width: 40rem; background: #15171c; border-radius: var(--radius-md); overflow: hidden; }
+#follow-video { display: block; width: 100%; }
+#follow-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+#follow-overlay.clicking { cursor: crosshair; outline: 4px dashed var(--ink); outline-offset: -4px; }
+
 @media (max-width: 30rem) {
-    #explore-buttons { flex-direction: column; align-items: stretch; }
+    #explore-buttons, #follow-calibrate-buttons { flex-direction: column; align-items: stretch; }
 }
