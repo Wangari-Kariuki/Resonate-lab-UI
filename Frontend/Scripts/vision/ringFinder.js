@@ -165,10 +165,14 @@ export function findRing(isObject, options = {}) {
 
 /**
  * Builds isObject(x, y) for findRing from RGBA pixels (ImageData-like {width, height, data}) and the
- * homography from mat mm to camera pixels. Paper is bright and grey; the ring is darker or coloured.
- * Printed guide lines are light grey and thin, so they do not count.
+ * homography from mat mm to camera pixels.
+ * - Paper mat: paper is bright and grey; the ring is darker or coloured. Printed guide lines are light grey
+ *   and thin, so they do not count.
+ * - Printed mat (MAT.ringLooks 'light-on-guide'): the ring is the light thing on the black guide ring, and
+ *   only the guide counts, so the white plate inside and outside it is never taken for the ring.
  */
 export function makeFrameSampler(image, camFromMat, { darkness = 0.65, saturation = 0.3 } = {}) {
+    if (MAT.ringLooks === 'light-on-guide' && MAT.guide) return makeGuideSampler(image, camFromMat, MAT.guide);
     const { width, height, data } = image;
     const lumAt = (i) => 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
     const pixel = (x, y) => {
@@ -197,6 +201,39 @@ export function makeFrameSampler(image, camFromMat, { darkness = 0.65, saturatio
         const max = Math.max(r, g, b), min = Math.min(r, g, b);
         if (lumAt(i) < darkness * paper) return true;
         return max > 0 && (max - min) / max > saturation;
+    };
+}
+
+function makeGuideSampler(image, camFromMat, { inner, outer }) {
+    const { width, height, data } = image;
+    const lumAt = (i) => 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    const pixel = (x, y) => {
+        const p = applyHomography(camFromMat, { x, y });
+        if (!p) return -1;
+        const px = Math.round(p.x), py = Math.round(p.y);
+        if (px < 0 || py < 0 || px >= width || py >= height) return -1;
+        return (py * width + px) * 4;
+    };
+    // Guide level: a dark percentile on the guide (the ring covers part of it). Light level: a bright
+    // percentile of the whole area (plate and ring). Light means nearer the light level than the guide's.
+    const onGuide = [], all = [];
+    for (let r = 4; r <= MAT.searchRadius; r += 2) {
+        for (let a = 0; a < TAU; a += 0.05) {
+            const i = pixel(r * Math.cos(a), r * Math.sin(a));
+            if (i < 0) continue;
+            const l = lumAt(i);
+            all.push(l);
+            if (r > inner && r < outer) onGuide.push(l);
+        }
+    }
+    const pct = (arr, q) => { const s = [...arr].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length * q)] : NaN; };
+    const threshold = (pct(onGuide, 0.25) + pct(all, 0.9)) / 2;
+    return (x, y) => {
+        const r = Math.hypot(x, y);
+        if (r <= inner || r >= outer) return false;   // off the guide: the plate, never the ring
+        const i = pixel(x, y);
+        if (i < 0) return null;
+        return lumAt(i) > threshold;
     };
 }
 

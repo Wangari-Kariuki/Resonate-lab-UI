@@ -29,3 +29,6 @@ extras/documentation
 # Self-hosted computer-vision files (npm run setup:vision)
 Frontend/public/vendor/
 Frontend/public/models/
+
+.vercel
+.env*

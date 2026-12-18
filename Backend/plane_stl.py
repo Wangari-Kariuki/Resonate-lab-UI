@@ -41,7 +41,7 @@ import wave
 
 import numpy as np
 from scipy.io import wavfile
-from scipy.signal import stft
+from scipy.signal import butter, sosfiltfilt, stft
 
 # --------------------------------------------------------------------------- #
 # Defaults (all overridable from the command line)
@@ -49,8 +49,10 @@ from scipy.signal import stft
 
 DEFAULT_WIDTH = 0.2200000137090683   # reference width (long axis)
 DEFAULT_ASPECT = 2.0 / 3.0           # length : width
-DEFAULT_HMIN_FRAC = 0.03             # H_MIN = width * this
-DEFAULT_RELIEF_FRAC = 0.5            # max displacement = H_MIN * this
+DEFAULT_HMIN_FRAC = 0.03            # H_MIN = width * this
+DEFAULT_RELIEF_FRAC = 1            # max displacement = H_MIN * this
+DEFAULT_HIGHPASS_HZ = 100.0          # suppress low-frequency rumble before analysis
+DEFAULT_HIGH_FREQ_BOOST = 1.5        # amplitude multiplier at the highest frequency row
 FULL_SCALE_STFT_MAG = 0.5            # |STFT| of a full-scale sine (scipy 'spectrum' scaling)
 
 
@@ -93,6 +95,17 @@ def load_audio(path):
     return sr, data
 
 
+def highpass_audio(data, sr, cutoff_hz):
+    """Attenuate frequencies below cutoff_hz without phase shift."""
+    if cutoff_hz == 0:
+        return data
+    sos = butter(4, cutoff_hz, btype="highpass", fs=sr, output="sos")
+    if data.size == 1:
+        return np.zeros_like(data)
+    padlen = min(3 * (2 * len(sos) + 1), data.size - 1)
+    return sosfiltfilt(sos, data, padlen=padlen)
+
+
 # --------------------------------------------------------------------------- #
 # Spectrogram
 # --------------------------------------------------------------------------- #
@@ -111,7 +124,8 @@ def log_interp_matrix(f_lin, f_log):
 
 
 def compute_log_spectrogram(sr, data, window, hop, fmin, fmax, n_bins,
-                            normalize, db_floor, pct_lo, pct_hi):
+                            normalize, db_floor, pct_lo, pct_hi,
+                            high_freq_boost=1.0):
     """
     Returns pixel (n_time, n_bins) in [0, 1]; 0 = black = loudest, 1 = white = quietest.
     """
@@ -142,6 +156,10 @@ def compute_log_spectrogram(sr, data, window, hop, fmin, fmax, n_bins,
         norm_amp = np.zeros_like(db)
     else:
         norm_amp = np.clip((db - lo) / (hi - lo), 0.0, 1.0)
+
+    if high_freq_boost != 1.0:
+        freq_scale = np.linspace(1.0, high_freq_boost, n_bins)
+        norm_amp = np.clip(norm_amp * freq_scale[:, None], 0.0, 1.0)
 
     return (1.0 - norm_amp).T                         # (n_time, n_bins)
 
@@ -251,7 +269,7 @@ def parse_args(argv=None):
     g.add_argument("--fmin", type=float, default=200.0, help="lowest frequency, Hz (default 200)")
     g.add_argument("--fmax", type=float, default=2000.0,
                    help="highest frequency, Hz (default 2000; clamped to just under Nyquist)")
-    g.add_argument("--freq-bins", type=int, default=200, help="log-spaced frequency rows (default 200)")
+    g.add_argument("--freq-bins", type=int, default=100, help="log-spaced frequency rows (default 200)")
 
     g = ap.add_argument_group("time / resolution")
     g.add_argument("--window-ms", type=float, default=186.0,
@@ -284,10 +302,15 @@ def parse_args(argv=None):
                    help="explicit short-axis size (default width*aspect; in fixed mode the "
                         "reference width*aspect, so the frequency axis keeps a constant size)")
     g.add_argument("--hmin-frac", type=float, default=DEFAULT_HMIN_FRAC,
-                   help="base height as a fraction of the reference width (default 0.03)")
+                   help="base height as a fraction of the reference width (default 0.05)")
     g.add_argument("--relief-frac", type=float, default=DEFAULT_RELIEF_FRAC,
                    help="max displacement as a fraction of base height (default 0.5; try 2-4 for "
                         "more visible relief)")
+    g.add_argument("--highpass-hz", type=float, default=DEFAULT_HIGHPASS_HZ,
+                   help="high-pass cutoff in Hz; use 0 to disable (default 100)")
+    g.add_argument("--high-freq-boost", type=float, default=DEFAULT_HIGH_FREQ_BOOST,
+                   help="normalized amplitude multiplier from 1x at fmin to this at fmax "
+                        "(default 1.5; 1 disables)")
     g.add_argument("--pad-frac", type=float, default=0.05,
                    help="white border added around the data, as a fraction of each axis (default 0.05)")
     return ap.parse_args(argv)
@@ -299,8 +322,14 @@ def main(argv=None):
     sr, data = load_audio(a.wav_path)
     duration = len(data) / sr
 
-    # --- frequency range, clamped to what the sample rate can represent ---
     nyq = sr / 2.0
+    if not (np.isfinite(a.highpass_hz) and 0 <= a.highpass_hz < nyq):
+        sys.exit(f"error: --highpass-hz must be >= 0 and below Nyquist ({nyq:g} Hz)")
+    if not (np.isfinite(a.high_freq_boost) and a.high_freq_boost >= 1.0):
+        sys.exit("error: --high-freq-boost must be >= 1 (use 1 to disable)")
+    data = highpass_audio(data, sr, a.highpass_hz)
+
+    # --- frequency range, clamped to what the sample rate can represent ---
     fmax = min(a.fmax, 0.98 * nyq)
     if fmax < a.fmax:
         print(f"note: --fmax {a.fmax:g} Hz exceeds Nyquist; using {fmax:g} Hz", file=sys.stderr)
@@ -320,7 +349,8 @@ def main(argv=None):
     hop = min(hop, window)
 
     pixel = compute_log_spectrogram(sr, data, window, hop, a.fmin, fmax, a.freq_bins,
-                                    a.normalize, a.db_floor, a.pct_lo, a.pct_hi)
+                                    a.normalize, a.db_floor, a.pct_lo, a.pct_hi,
+                                    a.high_freq_boost)
     n_t, n_f = pixel.shape
 
     pad_t = max(3, int(round(a.pad_frac * n_t)))
@@ -348,7 +378,9 @@ def main(argv=None):
     write_binary_stl(a.stl_path, tris)
 
     print(f"Wrote {a.stl_path}: {len(tris):,} triangles")
-    print(f"  audio: {duration:.2f} s @ {sr} Hz | window={window} samples ({1000 * window / sr:.0f} ms), hop={hop}")
+    print(f"  audio: {duration:.2f} s @ {sr} Hz | high-pass={a.highpass_hz:g} Hz, "
+          f"high-frequency boost={a.high_freq_boost:g}x | "
+          f"window={window} samples ({1000 * window / sr:.0f} ms), hop={hop}")
     print(f"  grid:  {n_t} x {n_f} (+ white border {pad_t}/{pad_f} cells) | "
           f"{fmin_str(a.fmin)}-{fmin_str(fmax)} Hz, normalize={a.normalize}")
     print(f"  prism: width={width:.6f}, length={length:.6f}, "

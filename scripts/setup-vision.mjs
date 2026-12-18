@@ -1,4 +1,4 @@
-// Copies the MediaPipe WASM files and js-aruco2, and downloads the hand landmark model into Frontend/public,
+// Copies the MediaPipe WASM files, OpenCV.js and js-aruco2, and downloads the hand landmark model into Frontend/public,
 // so the browser loads them from this app and never from a third party at runtime.
 // Run once after `npm install`: npm run setup:vision
 import { copyFile, mkdir, readdir, stat, writeFile } from 'node:fs/promises';
@@ -30,6 +30,13 @@ for (const file of ['cv.js', 'aruco.js']) {
 }
 await copyFile(join(root, 'node_modules', 'js-aruco2', 'LICENSE.txt'), join(arucoDest, 'LICENSE.txt'));
 console.log(`Copied js-aruco2 to ${arucoDest}`);
+
+// OpenCV.js (mat markers and ring outline in the calibration worker): one ~10 MB UMD file with its WASM inside
+const opencvSrc = join(root, 'node_modules', '@techstark', 'opencv-js', 'dist', 'opencv.js');
+const opencvDest = join(root, 'Frontend', 'public', 'vendor', 'opencv');
+await mkdir(opencvDest, { recursive: true });
+await copyFile(opencvSrc, join(opencvDest, 'opencv.js'));
+console.log(`Copied OpenCV.js to ${opencvDest}`);
 
 if (await exists(modelDest) && !process.argv.includes('--force')) {
     console.log(`Model already present: ${modelDest} (use --force to download again)`);

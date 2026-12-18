@@ -109,10 +109,13 @@
                     <details id="follow-setup">
                         <summary>Camera and calibration (for a sighted helper)</summary>
                         <ol id="follow-steps">
-                            <li>Print the <a href="../Assets/calibration-mat.pdf" download>calibration mat (PDF)</a> at 100% size
-                                (“Actual size”, not “Fit to page”) and tape it flat on the table.</li>
-                            <li>Point the camera down at the mat so all 4 black corner squares are in view.</li>
-                            <li>Put the ring on the circle that matches its size. Keep hands out of view, then choose Calibrate.</li>
+                            <li>Best: print the <a href="../Assets/calibration-mat.pdf" download>calibration mat (PDF)</a> at 100% size
+                                (“Actual size”, not “Fit to page”), tape it flat on the table, and point the camera down at it
+                                so all 4 black corner squares are in view. The mat keeps working if the camera is at an angle or gets bumped.</li>
+                            <li>Without the mat: put the ring on a plain, evenly lit surface that contrasts with it
+                                (white paper under a dark or coloured ring; a dark table or dark cloth under a white ring)
+                                and point the camera straight down at it, close enough that the ring fills a good part of the picture.</li>
+                            <li>Keep hands out of view, then choose Calibrate.</li>
                             <li>The ring needs the small fin that marks the start of the sound (prints made by this app have it).
                                 For an older print, use “Click the ring myself”.</li>
                         </ol>
@@ -121,6 +124,7 @@
                             <button type="button" id="follow-click-mat">Click the mat corners myself</button>
                             <button type="button" id="follow-click-ring">Click the ring myself</button>
                             <button type="button" id="follow-click-cancel" hidden>Cancel clicking</button>
+                            <button type="button" id="follow-save-frame">Save camera picture (for troubleshooting)</button>
                         </div>
                         <p id="follow-calibrate-message" role="status"></p>
                         <div id="follow-stage">

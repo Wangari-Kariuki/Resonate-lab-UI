@@ -7,7 +7,9 @@ import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MAT, markerCentreMm } from '../Frontend/Scripts/vision/mat.js';
+import { MAT, PAPER_MAT, markerCentreMm, useMat } from '../Frontend/Scripts/vision/mat.js';
+
+useMat(PAPER_MAT);   // this script prints the paper sheet; the 3D-printed plate is designed in Tinkercad
 
 const require = createRequire(import.meta.url);
 const { AR } = require('js-aruco2');

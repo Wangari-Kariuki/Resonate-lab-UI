@@ -3,6 +3,8 @@
     "@breezystack/lamejs": "^1.2.7",
     "@mediapipe/tasks-vision": "^1.2.2",
     "@react-three/fiber": "^9.7.0",
+    "@techstark/opencv-js": "4.12.0-release.1",
+    "@vercel/analytics": "^2.0.1",
     "js-aruco2": "^2.0.0",
     "lamejs": "^1.2.1",
     "three": "^0.185.1",

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyHomography, computeHomography, invertHomography } from '../Frontend/Scripts/vision/homography.js';
 import { findRing, ringFromClicks, fitCircle } from '../Frontend/Scripts/vision/ringFinder.js';
-import { calibrateFrame, homographyFromClicks, homographyFromMarkers, viewShift } from '../Frontend/Scripts/vision/calibration.js';
+import { calibrateFrame, detectMarkers, homographyFromClicks, homographyFromMarkers, toFullSize, viewShift } from '../Frontend/Scripts/vision/calibration.js';
 import { fingerToProgress, RingBand, crossedSeam } from '../Frontend/Scripts/vision/fingerMapping.js';
 import { MAT, markerCentreMm } from '../Frontend/Scripts/vision/mat.js';
 import { AR, makeRing, renderFrame } from './syntheticMat.mjs';
@@ -168,4 +168,153 @@ test('calibration survives camera noise and uneven light', () => {
     assert.ok(c.ok, c.reason);
     assert.ok(angleDiff(c.theta0, 2.5) < 0.05, `theta0 ${c.theta0}`);
     assert.equal(c.direction, -1);
+});
+
+// Real webcams give soft edges; js-aruco2 alone misses every marker then (seen with a 720p webcam).
+function boxBlur(image, r, passes = 2) {
+    const { width: w, height: h } = image;
+    let d = image.data;
+    for (let p = 0; p < passes; p++) {
+        for (const horizontal of [true, false]) {
+            const out = new Uint8ClampedArray(d.length);
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    for (let c = 0; c < 3; c++) {
+                        let s = 0, n = 0;
+                        for (let k = -r; k <= r; k++) {
+                            const xx = horizontal ? x + k : x, yy = horizontal ? y : y + k;
+                            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+                            s += d[(yy * w + xx) * 4 + c]; n++;
+                        }
+                        out[(y * w + x) * 4 + c] = s / n;
+                    }
+                    out[(y * w + x) * 4 + 3] = 255;
+                }
+            }
+            d = out;
+        }
+    }
+    return { width: w, height: h, data: d };
+}
+
+test('blurry webcam frame: markers found at a smaller scale, calibration still works', () => {
+    const opts = { theta0: 0.8, direction: 1 };
+    const frame = boxBlur(renderFrame({ camFromMat: slanted, ring: makeRing(opts) }), 3);
+    const detector = new AR.Detector({ dictionaryName: MAT.dictionary });
+    assert.equal(detector.detect(frame).filter((m) => m.id < 4).length < 2, true, 'plain js-aruco2 should struggle here');
+    const markers = detectMarkers(frame, detector);
+    assert.deepEqual(markers.map((m) => m.id).sort(), [0, 1, 2, 3]);
+    const result = calibrateFrame(frame, detector, { expectedRadius: 30 });
+    assert.equal(result.ok, true, result.reason);
+    assert.ok(result.markerError < 1.5, `marker error ${result.markerError} mm`);
+    assert.ok(Math.abs(Math.atan2(Math.sin(result.theta0 - opts.theta0), Math.cos(result.theta0 - opts.theta0))) < 0.08);
+    assert.equal(result.direction, 1);
+});
+
+test('mirrored webcam picture: markers still found and the ring mapped correctly', () => {
+    const opts = { theta0: 1.3, direction: 1 };
+    const frame = renderFrame({ camFromMat: slanted, ring: makeRing(opts) });
+    const { width, height, data } = frame;
+    const flipped = new Uint8ClampedArray(data.length);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4, j = (y * width + (width - 1 - x)) * 4;
+        for (let c = 0; c < 4; c++) flipped[j + c] = data[i + c];
+    }
+    const mirror = { width, height, data: flipped };
+    const detector = new AR.Detector({ dictionaryName: MAT.dictionary });
+    assert.deepEqual(detectMarkers(mirror, detector).map((m) => m.id).sort(), [0, 1, 2, 3]);
+    const result = calibrateFrame(mirror, detector, { expectedRadius: 30 });
+    assert.equal(result.ok, true, result.reason);
+    // Same physical ring, same angles in mat mm: the mirror is undone by the homography.
+    assert.ok(Math.abs(Math.atan2(Math.sin(result.theta0 - opts.theta0), Math.cos(result.theta0 - opts.theta0))) < 0.08);
+    assert.equal(result.direction, 1);
+});
+
+/* ---------- Without the mat ---------- */
+import { calibrateWithoutMat } from '../Frontend/Scripts/vision/markerless.js';
+
+const angleOff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+// Camera straight down at 2.4 px/mm, or slightly tilted (top of the view squeezed).
+const topDown = computeHomography(
+    [{ x: -100, y: 100 }, { x: 100, y: 100 }, { x: 100, y: -100 }, { x: -100, y: -100 }],
+    [{ x: 240, y: 120 }, { x: 720, y: 120 }, { x: 720, y: 600 }, { x: 240, y: 600 }]);
+const tilted = computeHomography(
+    [{ x: -100, y: 100 }, { x: 100, y: 100 }, { x: 100, y: -100 }, { x: -100, y: -100 }],
+    [{ x: 270, y: 150 }, { x: 690, y: 150 }, { x: 730, y: 600 }, { x: 230, y: 600 }]);
+
+for (const [name, camFromMat] of [['straight down', topDown], ['slightly tilted', tilted]]) {
+    for (const opts of [{ theta0: 0.4, direction: 1 }, { theta0: 4.0, direction: -1 }]) {
+        test(`no mat (${name}, direction ${opts.direction}): ring, start and direction found`, () => {
+            const frame = renderFrame({ camFromMat, ring: makeRing({ ...opts, centre: { x: 12, y: -8 } }), markers: false, paperHalf: 400 });
+            const detector = new AR.Detector({ dictionaryName: MAT.dictionary });
+            const result = calibrateFrame(frame, detector, { expectedRadius: 30 });
+            assert.equal(result.ok, true, result.reason);
+            assert.equal(result.markerless, true);
+            assert.equal(result.direction, opts.direction);
+            // θ0 is measured in the markerless view; check it by mapping a camera point at the true start
+            const trueStart = applyHomography(camFromMat, { x: 12 + 30 * Math.cos(opts.theta0), y: -8 + 30 * Math.sin(opts.theta0) });
+            const later = applyHomography(camFromMat, { x: 12 + 30 * Math.cos(opts.theta0 + opts.direction * Math.PI / 2), y: -8 + 30 * Math.sin(opts.theta0 + opts.direction * Math.PI / 2) });
+            const p0 = fingerToProgress(trueStart, result.matFromCam, result.centre, result.theta0, result.direction, result.radius);
+            const p1 = fingerToProgress(later, result.matFromCam, result.centre, result.theta0, result.direction, result.radius);
+            const off = Math.min(p0.progress, 1 - p0.progress);
+            assert.ok(off < 0.02, `start maps to ${p0.progress}`);
+            assert.ok(Math.abs(p1.progress - 0.25) < (name === 'straight down' ? 0.02 : 0.05), `quarter maps to ${p1.progress}`);
+            assert.ok(Math.abs(p0.offset) < 3, `start is ${p0.offset} mm off the ring`);
+        });
+    }
+}
+
+test('no mat, ring straight on a darker table (no paper)', () => {
+    const frame = renderFrame({ camFromMat: topDown, ring: makeRing({ theta0: 2, direction: 1 }), markers: false, paperHalf: 0 });
+    const result = calibrateWithoutMat(frame, { expectedRadius: 30 });
+    assert.equal(result.ok, true, result.reason);
+    assert.equal(result.direction, 1);
+});
+
+test('nothing in view: a clear failure, not a wrong calibration', () => {
+    const frame = renderFrame({ camFromMat: topDown, markers: false, paperHalf: 400 });
+    const result = calibrateFrame(frame, new AR.Detector({ dictionaryName: MAT.dictionary }), { expectedRadius: 30 });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, 'nothing-found');
+});
+
+for (const [name, table] of [['black', [25, 25, 28]], ['dark wood', [70, 45, 30]], ['mid grey', [110, 110, 110]]]) {
+    test(`no mat: white ring on a ${name} table`, () => {
+        const opts = { theta0: 5.1, direction: -1 };
+        const frame = renderFrame({ camFromMat: tilted, ring: makeRing(opts), ringColour: [240, 238, 232], markers: false, paperHalf: 0, tableColour: table });
+        const result = calibrateFrame(frame, new AR.Detector({ dictionaryName: MAT.dictionary }), { expectedRadius: 30 });
+        assert.equal(result.ok, true, result.reason);
+        assert.equal(result.markerless, true);
+        assert.equal(result.direction, opts.direction);
+        const start = applyHomography(tilted, { x: 30 * Math.cos(opts.theta0), y: 30 * Math.sin(opts.theta0) });
+        const p0 = fingerToProgress(start, result.matFromCam, result.centre, result.theta0, result.direction, result.radius);
+        assert.ok(Math.min(p0.progress, 1 - p0.progress) < 0.02, `start maps to ${p0.progress}`);
+    });
+}
+
+test('no-mat re-check: skips the mat search and needs no detector', () => {
+    const frame = renderFrame({ camFromMat: topDown, ring: makeRing({ theta0: 1, direction: 1 }), markers: false, paperHalf: 400 });
+    const result = calibrateFrame(frame, null, { expectedRadius: 30, markerless: true });
+    assert.equal(result.ok, true, result.reason);
+    assert.equal(result.markerless, true);
+    assert.equal(result.frameWidth, frame.width);
+});
+
+test('no-mat re-check on a half-size frame maps fingertips like a full-size one', () => {
+    // The same scene seen at half size: small = (full - 0.5) / 2
+    const half = [0.5, 0, -0.25, 0, 0.5, -0.25, 0, 0, 1];
+    const H = topDown, halfCam = [0, 1, 2].flatMap((r) => [0, 1, 2].map((c) => half[r * 3] * H[c] + half[r * 3 + 1] * H[3 + c] + half[r * 3 + 2] * H[6 + c]));
+    const opts = { theta0: 2.5, direction: -1, centre: { x: 15, y: 10 } };
+    const small = renderFrame({ width: 480, height: 360, camFromMat: halfCam, ring: makeRing(opts), markers: false, paperHalf: 400 });
+    const found = calibrateFrame(small, null, { expectedRadius: 30, markerless: true });
+    assert.equal(found.ok, true, found.reason);
+    const result = toFullSize(found, 2, 960, 720);
+    assert.equal(result.frameWidth, 960);
+    for (const [angle, expected] of [[opts.theta0, 0], [opts.theta0 - Math.PI / 2, 0.25], [opts.theta0 + Math.PI, 0.5]]) {
+        const p = applyHomography(topDown, { x: 15 + 30 * Math.cos(angle), y: 10 + 30 * Math.sin(angle) });
+        const m = fingerToProgress(p, result.matFromCam, result.centre, result.theta0, result.direction, result.radius);
+        const off = Math.abs(((m.progress - expected + 1.5) % 1) - 0.5);
+        assert.ok(off < 0.03, `angle ${angle.toFixed(2)} maps to ${m.progress}, expected ${expected}`);
+        assert.ok(Math.abs(m.offset) < 3, `${m.offset} mm off the ring`);
+    }
 });

@@ -2,7 +2,11 @@
 // Everything is computed per pixel through a homography, so the view can be slanted like a real camera.
 import { createRequire } from 'node:module';
 import { applyHomography, invertHomography } from '../Frontend/Scripts/vision/homography.js';
-import { MAT, markerCentreMm } from '../Frontend/Scripts/vision/mat.js';
+import { MAT, PAPER_MAT, markerCentreMm, useMat } from '../Frontend/Scripts/vision/mat.js';
+
+// The synthetic frames show the paper mat (6x6 markers js-aruco2 can draw and read). Every test file
+// imports this module, so this also selects the paper mat for the code under test.
+useMat(PAPER_MAT);
 
 const require = createRequire(import.meta.url);
 export const AR = require('js-aruco2').AR ?? require('js-aruco2/src/aruco.js').AR;
@@ -62,19 +66,21 @@ export function makeRing({ centre = { x: 0, y: 0 }, radius = 30, theta0 = 0, dir
 }
 
 /** RGBA frame {width, height, data} of the mat (and ring) through camFromMat. */
-export function renderFrame({ width = 960, height = 720, camFromMat, ring = null, ringColour = [200, 40, 40], shade = 235 }) {
+export function renderFrame({ width = 960, height = 720, camFromMat, ring = null, ringColour = [200, 40, 40], shade = 235, markers = true, paperHalf = 105, tableColour = [90, 80, 70] }) {
     const matFromCam = invertHomography(camFromMat);
     const data = new Uint8ClampedArray(width * height * 4);
     for (let py = 0; py < height; py++) {
         for (let px = 0; px < width; px++) {
             const m = applyHomography(matFromCam, { x: px + 0.5, y: py + 0.5 });
-            let rgb = [90, 80, 70];                                   // table
-            if (m && Math.abs(m.x) <= 105 && Math.abs(m.y) <= 105) {
+            let rgb = tableColour;                                    // table
+            if (m && Math.abs(m.x) <= paperHalf && Math.abs(m.y) <= paperHalf) {
                 rgb = [shade, shade, shade];                          // paper
-                const ink = markerInk(m.x, m.y);
+                const ink = markers ? markerInk(m.x, m.y) : null;
                 if (ink === true) rgb = [20, 20, 20];
                 else if (ring && ring(m.x, m.y)) rgb = ringColour;
-                else if (MAT.guideDiameters.some((dia) => Math.abs(Math.hypot(m.x, m.y) - dia / 2) < 0.15)) rgb = [200, 200, 200];
+                else if (markers && MAT.guideDiameters.some((dia) => Math.abs(Math.hypot(m.x, m.y) - dia / 2) < 0.15)) rgb = [200, 200, 200];
+            } else if (m && ring && ring(m.x, m.y)) {
+                rgb = ringColour;                                     // ring straight on the table
             }
             const i = (py * width + px) * 4;
             data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;

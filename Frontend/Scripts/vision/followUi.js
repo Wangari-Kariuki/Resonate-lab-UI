@@ -76,7 +76,8 @@ export function createFollowUi({ announce, onProgress }) {
         statusEl.hand.textContent = words.hand[s.hand];
         statusEl.ring.textContent = words.ring[s.ring];
         statusEl.calibrated.textContent = s.needsHelper
-            ? 'needs checking: the camera or the ring seems to have moved'
+            ? 'no: the ring is not where it was saved (moved, covered or not there). Put it back, or calibrate again.'
+            : s.calibrated && s.camera === 'on' && !s.confirmed ? 'looking for the ring…'
             : s.calibrated ? 'yes' : 'no. A sighted helper needs to set up the camera once (Camera and calibration, below).';
         calibrateBtn.textContent = s.calibrated ? 'Recalibrate' : 'Calibrate';
     }
@@ -146,7 +147,8 @@ export function createFollowUi({ announce, onProgress }) {
         const view = follow.currentView;
         if (view) {
             const toCam = (p) => applyHomography(view.camFromMat, p);
-            if (isComplete(c) && !follow.view) {
+            // Drawn only once the camera has seen the ring there since it was turned on
+            if (isComplete(c) && !follow.view && follow.status.confirmed && !follow.status.needsHelper) {
                 const at = (angle, r) => toCam({ x: c.centre.x + r * Math.cos(angle), y: c.centre.y + r * Math.sin(angle) });
                 ctx.setLineDash([6 * s, 4 * s]);
                 stroke(() => {
@@ -219,6 +221,12 @@ export function createFollowUi({ announce, onProgress }) {
         try {
             const result = await follow.calibrateNow();
             calibrateMsg.textContent = result.ok ? describeCalibration(result) : calibrationMessage(result);
+            if (!result.ok) {
+                console.info('Calibration details:', {
+                    reason: result.reason, markerIds: result.markerIds, markerError: result.markerError,
+                    video: `${follow.video.videoWidth}x${follow.video.videoHeight}`,
+                });
+            }
         } catch (error) {
             console.error('Calibration failed:', error);
             calibrateMsg.textContent = calibrationMessage(null) + ' ' + (error?.message ?? '');
@@ -226,8 +234,30 @@ export function createFollowUi({ announce, onProgress }) {
             calibrateBtn.disabled = false;
         }
     });
+    // Saves the exact frame calibration sees (full camera size), so detection problems can be reproduced.
+    $('follow-save-frame')?.addEventListener('click', () => {
+        if (needCamera()) return;
+        const video = follow.video;
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+            if (!blob) { calibrateMsg.textContent = 'Could not save the camera picture.'; return; }
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `camera-frame-${canvas.width}x${canvas.height}.png`;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+            calibrateMsg.textContent = `Saved ${link.download} to your downloads. It stays on this computer.`;
+        }, 'image/png');
+    });
+
     function describeCalibration(c) {
         const way = c.direction > 0 ? 'anticlockwise' : 'clockwise (the ring is upside down, which is fine)';
+        if (c.markerless) {
+            return `Calibrated without the mat: the ring was found on its own, and the sound runs ${way} seen from above. Saved for next time. Keep the camera and the ring where they are; if either moves, choose Calibrate again.`;
+        }
         return `Calibrated. The ring is about ${Math.round(c.radius * 2)} mm across, and the sound runs ${way} seen from above. Saved for next time.`;
     }
 
